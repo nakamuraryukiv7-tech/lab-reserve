@@ -394,6 +394,15 @@ else:
         )
 
         target_row = display_df[display_df["id"] == del_id].iloc[0]
+
+        # 他人の予約を選んでいるときの警告
+        is_other_user = bool(saved_user.strip() and target_row["user"].strip() != saved_user.strip())
+        if is_other_user:
+            st.warning(
+                f"⚠️ **他の人（{target_row['user']}さん）の予約**を選択しています！"
+                f"（この端末の登録名：{saved_user}）"
+            )
+            
         confirm_del = st.checkbox(
             f"私はID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_date']} {target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意します"
         )
