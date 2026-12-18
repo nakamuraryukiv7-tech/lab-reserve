@@ -7,7 +7,7 @@ from google.oauth2.service_account import Credentials
 from streamlit_calendar import calendar
 from streamlit_local_storage import LocalStorage
 
-st.set_page_config(page_title="研究室 装置予約システム(Matsuba Gani)", layout="wide")
+st.set_page_config(page_title="Matsuba Gani", layout="wide")
 
 # ★ここを現在のスプレッドシートIDに書き換えてください
 SPREADSHEET_ID = "1EUxOVUCyyyxUrPuZLzMkw7tWLFzzoaRaaLUivT5-6nw"
