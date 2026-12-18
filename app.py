@@ -172,7 +172,11 @@ def has_conflict(
 
 
 st.title("研究室 装置予約システム")
+if st.button("🔄 最新の予約を読み込む"):
+    st.rerun()
 
+# 最新データの読み込み
+df = load_data()
 
 df = load_data()
 eq_keys = list(EQUIPMENT.keys())
