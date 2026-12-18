@@ -136,15 +136,7 @@ with st.sidebar:
         end_time = st.time_input("終了", datetime.time(12, 0), step=1800)
 
     note = st.text_input("メモ・サンプル名など（任意）")
-
-    target_row = display_df[display_df["id"] == del_id].iloc[0]
-    confirm_del = st.checkbox(
-        f"ID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意する"
-    )
-    if st.button("選択した予約を削除する", disabled=not confirm_del):
-        delete_reservation(int(del_id))
-        st.success(f"ID:{del_id} の予約を削除しました。")
-        st.rerun()
+    
 
     # --- 予約の変更（編集） ---
     st.subheader("予約の変更")
@@ -275,7 +267,11 @@ else:
             f"({display_df.loc[display_df['id'] == i, 'user'].values[0]})"
         ),
     )
-    if st.button("選択した予約を削除する"):
+    target_row = display_df[display_df["id"] == del_id].iloc[0]
+    confirm_del = st.checkbox(
+        f"ID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意する"
+    )
+    if st.button("選択した予約を削除する", disabled=not confirm_del):
         delete_reservation(int(del_id))
         st.success(f"ID:{del_id} の予約を削除しました。")
         st.rerun()
