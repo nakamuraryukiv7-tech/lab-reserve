@@ -48,8 +48,6 @@ COLUMNS = [
     "end_time",
     "note",
     "color",
-    "email",
-    "notified",
 ]
 
 USER_COLORS = [
@@ -196,7 +194,6 @@ localS = LocalStorage()
 saved_user = localS.getItem("lab_reserve_user") or ""
 saved_note = localS.getItem("lab_reserve_note") or ""
 saved_color = localS.getItem("lab_reserve_color") or ""
-saved_email = localS.getItem("lab_reserve_email") or ""
 
 # --- サイドバー：新規予約フォーム ---
 with st.sidebar:
@@ -219,12 +216,7 @@ with st.sidebar:
     default_color = saved_color if saved_color.startswith("#") else get_default_user_color(user_name)
     res_color = st.color_picker("予約バーの色", value=default_color)
     note = st.text_input("メモ・サンプル名など（任意）", value=saved_note)
-    user_email = st.text_input(
-        "通知用メール（任意）",
-        value=saved_email,
-        placeholder="例：xxx@elms.hokudai.ac.jp",
-    )
-
+ 
     # 端末への保存・消去ボタン
     c_save, c_clear = st.columns(2)
     with c_save:
@@ -232,7 +224,6 @@ with st.sidebar:
             localS.setItem("lab_reserve_user", user_name.strip(), key="save_user")
             localS.setItem("lab_reserve_note", note.strip(), key="save_note")
             localS.setItem("lab_reserve_color", res_color, key="save_color")
-            localS.setItem("lab_reserve_email", user_email.strip(), key="save_email")
             st.toast("氏名・メモ・色・メールをこの端末に保存しました！")
     with c_clear:
         if st.button("記憶を消去", use_container_width=True):
@@ -272,8 +263,6 @@ with st.sidebar:
                             "end_time": end_time.strftime("%H:%M"),
                             "note": note.strip(),
                             "color": res_color,
-                            "email": user_email.strip(),
-                            "notified": "",
                         }
                     )
                 add_reservations(new_rows)
@@ -397,13 +386,7 @@ else:
     if display_df.empty:
         st.info("この表示範囲に該当する予約はありません。")
     else:
-        # 一覧表では通知用のメールアドレス・送信フラグを隠して表示
-        st.dataframe(
-            display_df.drop(columns=["email", "notified"], errors="ignore"),
-            use_container_width=True,
-            hide_index=True,
-        )
-
+        st.dataframe(display_df, use_container_width=True, hide_index=True)
         id_options = display_df["id"].tolist()
         default_idx = id_options.index(clicked_id) if clicked_id in id_options else 0
 
