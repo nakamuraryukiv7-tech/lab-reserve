@@ -7,7 +7,7 @@ from google.oauth2.service_account import Credentials
 from streamlit_calendar import calendar
 from streamlit_local_storage import LocalStorage
 
-st.set_page_config(page_title="Matsuba Gani", layout="wide")
+st.set_page_config(page_title="研究室 装置予約システム", layout="wide")
 
 # ★ここを現在のスプレッドシートIDに書き換えてください
 SPREADSHEET_ID = "1EUxOVUCyyyxUrPuZLzMkw7tWLFzzoaRaaLUivT5-6nw"
@@ -84,6 +84,7 @@ def to_datetime(date_str: str, time_str: str) -> datetime.datetime:
 
 @st.cache_resource
 def get_worksheet():
+    """Googleスプレッドシートへの接続を確立する（ローカルとクラウド両対応）"""
     if os.path.exists("credentials.json"):
         creds = Credentials.from_service_account_file(
             "credentials.json", scopes=SCOPES
@@ -112,6 +113,7 @@ def load_data() -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
     df = pd.DataFrame(records)
 
+    # 既存データ互換：不足している列があれば補完
     for col in COLUMNS:
         if col not in df.columns:
             df[col] = ""
@@ -129,7 +131,9 @@ def load_data() -> pd.DataFrame:
     for col in str_cols:
         df[col] = df[col].astype(str).str.strip()
 
+    # end_date が空欄の既存行は date と同じにする
     df.loc[df["end_date"] == "", "end_date"] = df["date"]
+    # color が空欄の既存行は氏名から自動割り当て
     df.loc[df["color"] == "", "color"] = df["user"].apply(get_default_user_color)
 
     df["id"] = pd.to_numeric(df["id"], errors="coerce").fillna(0).astype(int)
@@ -147,7 +151,7 @@ def update_reservation(edit_id: int, updated_row: dict) -> None:
     cell = ws.find(str(edit_id), in_column=1)
     if cell:
         row_values = [updated_row[col] for col in COLUMNS]
-        ws.update(f"A{cell.row}:K{cell.row}", [row_values])
+        ws.update(f"A{cell.row}:I{cell.row}", [row_values])
 
 
 def delete_reservation(del_id: int) -> None:
@@ -177,13 +181,13 @@ def has_conflict(
     return False
 
 
-st.title("装置予約システム　Matsuba Gani")
+st.title("研究室 装置予約システム")
 
 # 最新データの読み込み
 df = load_data()
 eq_keys = list(EQUIPMENT.keys())
 
-# ocalStorageを初期化
+# ブラウザのlocalStorageを初期化（端末ごとの設定保存用）
 localS = LocalStorage()
 saved_user = localS.getItem("lab_reserve_user") or ""
 saved_note = localS.getItem("lab_reserve_note") or ""
@@ -193,7 +197,7 @@ saved_color = localS.getItem("lab_reserve_color") or ""
 with st.sidebar:
     st.header("新規予約")
     eq_names = st.multiselect("装置（複数選択可）", eq_keys)
-    user_name = st.text_input("氏名", value=saved_user, placeholder="例：先端　三郎")
+    user_name = st.text_input("氏名", value=saved_user, placeholder="例：中村")
 
     c_sd, c_st = st.columns(2)
     with c_sd:
@@ -210,7 +214,7 @@ with st.sidebar:
     default_color = saved_color if saved_color.startswith("#") else get_default_user_color(user_name)
     res_color = st.color_picker("予約バーの色", value=default_color)
     note = st.text_input("メモ・サンプル名など（任意）", value=saved_note)
- 
+
     # 端末への保存・消去ボタン
     c_save, c_clear = st.columns(2)
     with c_save:
@@ -218,7 +222,7 @@ with st.sidebar:
             localS.setItem("lab_reserve_user", user_name.strip(), key="save_user")
             localS.setItem("lab_reserve_note", note.strip(), key="save_note")
             localS.setItem("lab_reserve_color", res_color, key="save_color")
-            st.toast("氏名・メモ・色・メールをこの端末に保存しました！")
+            st.toast("氏名・メモ・色をこの端末に保存しました！")
     with c_clear:
         if st.button("記憶を消去", use_container_width=True):
             localS.deleteAll()
@@ -278,10 +282,11 @@ with c_reload:
     if st.button("🔄 最新に更新", use_container_width=True):
         st.rerun()
 
+# EQUIPMENT辞書の順番を厳密に維持
 target_eqs = [eq for eq in eq_keys if not filter_eq or eq in filter_eq]
 view_df = df[df["equipment"].isin(target_eqs)] if not df.empty else df
 
-# 縦軸
+# 縦軸（orderプロパティで並び順を固定）
 resources = [
     {"id": eq, "title": eq, "order": idx}
     for idx, eq in enumerate(target_eqs)
@@ -355,7 +360,7 @@ if cal_state and cal_state.get("eventClick"):
         f"メモ: {props.get('note') or 'なし'}"
     )
 
-# --- 予約一覧と削除・変更 ---
+# --- 予約一覧と削除・変更（期間フィルタで肥大化を防止） ---
 st.subheader("予約一覧・変更・キャンセル")
 if view_df.empty:
     st.info("まだ予約はありません。左のサイドバーから登録してみてください。")
@@ -381,6 +386,7 @@ else:
         st.info("この表示範囲に該当する予約はありません。")
     else:
         st.dataframe(display_df, use_container_width=True, hide_index=True)
+
         id_options = display_df["id"].tolist()
         default_idx = id_options.index(clicked_id) if clicked_id in id_options else 0
 
@@ -457,7 +463,6 @@ else:
                 value=target_row["color"] if target_row["color"].startswith("#") else "#3788d8",
             )
             edit_note = st.text_input("メモ・サンプル名など（任意）", value=target_row["note"])
-            edit_email = st.text_input("通知用メール（任意）", value=target_row["email"])
 
             confirm_edit = st.checkbox(
                 f"ID:{del_id}（{target_row['user']}さんの予約）を変更することに同意する"
@@ -478,16 +483,6 @@ else:
                     elif has_conflict(other_df, edit_eq, s_dt, e_dt):
                         st.error(f"【重複】{edit_eq} はその時間帯にすでに他の予約があります。")
                     else:
-                        # 開始日時やメールアドレスを変更した場合は未通知に戻す
-                        reset_notified = (
-                            ""
-                            if (
-                                edit_sdate.strftime("%Y-%m-%d") != target_row["date"]
-                                or edit_stime.strftime("%H:%M") != target_row["start_time"]
-                                or edit_email.strip() != target_row["email"]
-                            )
-                            else target_row["notified"]
-                        )
                         updated_row = {
                             "id": int(del_id),
                             "equipment": edit_eq,
@@ -498,8 +493,6 @@ else:
                             "end_time": edit_etime.strftime("%H:%M"),
                             "note": edit_note.strip(),
                             "color": edit_color,
-                            "email": edit_email.strip(),
-                            "notified": reset_notified,
                         }
                         update_reservation(int(del_id), updated_row)
                         st.success(f"ID:{del_id} の予約を変更しました。")
