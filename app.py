@@ -7,7 +7,7 @@ from google.oauth2.service_account import Credentials
 from streamlit_calendar import calendar
 from streamlit_local_storage import LocalStorage
 
-st.set_page_config(page_title="研究室 装置予約システム", layout="wide")
+st.set_page_config(page_title="Matsuba Gani", layout="wide")
 
 # ★ここを現在のスプレッドシートIDに書き換えてください
 SPREADSHEET_ID = "1EUxOVUCyyyxUrPuZLzMkw7tWLFzzoaRaaLUivT5-6nw"
@@ -181,7 +181,7 @@ def has_conflict(
     return False
 
 
-st.title("研究室 装置予約システム")
+st.title("Matsuba Gani")
 
 # 最新データの読み込み
 df = load_data()
@@ -197,7 +197,7 @@ saved_color = localS.getItem("lab_reserve_color") or ""
 with st.sidebar:
     st.header("新規予約")
     eq_names = st.multiselect("装置（複数選択可）", eq_keys)
-    user_name = st.text_input("氏名", value=saved_user, placeholder="例：中村")
+    user_name = st.text_input("氏名", value=saved_user, placeholder="例：先端　三郎")
 
     c_sd, c_st = st.columns(2)
     with c_sd:
