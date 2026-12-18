@@ -174,7 +174,7 @@ eq_keys = list(EQUIPMENT.keys())
 with st.sidebar:
     st.header("新規予約")
     eq_names = st.multiselect("装置（複数選択可）", eq_keys)
-    user_name = st.text_input("氏名", placeholder="例：中村")
+    user_name = st.text_input("氏名", placeholder="例：先端　三郎")
 
     c_sd, c_st = st.columns(2)
     with c_sd:
