@@ -204,9 +204,9 @@ with st.sidebar:
     c_save, c_clear = st.columns(2)
     with c_save:
         if st.button("この端末に記憶", use_container_width=True):
-            localS.setItem("lab_reserve_user", user_name.strip())
-            localS.setItem("lab_reserve_note", note.strip())
-            localS.setItem("lab_reserve_color", res_color)
+            localS.setItem("lab_reserve_user", user_name.strip(), key="save_user")
+            localS.setItem("lab_reserve_note", note.strip(), key="save_note")
+            localS.setItem("lab_reserve_color", res_color, key="save_color")
             st.toast("氏名・メモ・色をこの端末に保存しました！")
     with c_clear:
         if st.button("記憶を消去", use_container_width=True):
