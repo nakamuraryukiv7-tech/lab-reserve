@@ -391,7 +391,7 @@ else:
 
         target_row = display_df[display_df["id"] == del_id].iloc[0]
         confirm_del = st.checkbox(
-            f"ID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_date']} {target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意する"
+            f"私はID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_date']} {target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意します"
         )
         if st.button("選択した予約を削除する", disabled=not confirm_del):
             delete_reservation(int(del_id))
