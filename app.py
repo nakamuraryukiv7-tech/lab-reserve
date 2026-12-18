@@ -16,7 +16,6 @@ SCOPES = [
     "https://www.googleapis.com/auth/drive",
 ]
 
-# 装置リスト
 EQUIPMENT = {
     "Fluorolog (Ex, Em, Lifetime)": {"category": "発光・寿命", "color": "#1f77b4"},
     "FP-6300 (QY, Phos)": {"category": "発光・寿命", "color": "#2ca02c"},
@@ -38,7 +37,6 @@ EQUIPMENT = {
 
 COLUMNS = ["id", "equipment", "user", "date", "start_time", "end_time", "note"]
 
-# パレット
 USER_COLORS = [
     "#00e600", "#ff9900", "#000080", "#ffffff",
     "#e6194b", "#3cb44b", "#4363d8", "#f58231",
@@ -47,6 +45,7 @@ USER_COLORS = [
 
 
 def get_user_color(name: str):
+    """氏名から固定の色（背景色・文字色）を割り当てる"""
     idx = sum(ord(c) for c in name) % len(USER_COLORS)
     bg = USER_COLORS[idx]
     dark_bgs = {"#000080", "#4363d8", "#911eb4", "#e6194b"}
@@ -56,6 +55,7 @@ def get_user_color(name: str):
 
 @st.cache_resource
 def get_worksheet():
+    """Googleスプレッドシートへの接続を確立する（ローカルとクラウド両対応）"""
     if os.path.exists("credentials.json"):
         creds = Credentials.from_service_account_file(
             "credentials.json", scopes=SCOPES
@@ -94,17 +94,19 @@ def add_reservation(new_row: dict) -> None:
     ws.append_row([new_row[col] for col in COLUMNS])
 
 
-def delete_reservation(del_id: int) -> None:
-    ws = get_worksheet()
-    cell = ws.find(str(del_id), in_column=1)
-    if cell:
-        ws.delete_rows(cell.row)
 def update_reservation(edit_id: int, updated_row: dict) -> None:
     ws = get_worksheet()
     cell = ws.find(str(edit_id), in_column=1)
     if cell:
         row_values = [updated_row[col] for col in COLUMNS]
         ws.update(f"A{cell.row}:G{cell.row}", [row_values])
+
+
+def delete_reservation(del_id: int) -> None:
+    ws = get_worksheet()
+    cell = ws.find(str(del_id), in_column=1)
+    if cell:
+        ws.delete_rows(cell.row)
 
 
 def has_conflict(
@@ -123,10 +125,11 @@ st.title("研究室 装置予約システム")
 
 df = load_data()
 
+
 with st.sidebar:
     st.header("新規予約")
     eq_name = st.selectbox("装置", list(EQUIPMENT.keys()))
-    user_name = st.text_input("氏名", placeholder="例：先端　三郎")
+    user_name = st.text_input("氏名", placeholder="例：中村")
     res_date = st.date_input("利用日", datetime.date.today())
 
     col1, col2 = st.columns(2)
@@ -136,65 +139,34 @@ with st.sidebar:
         end_time = st.time_input("終了", datetime.time(12, 0), step=1800)
 
     note = st.text_input("メモ・サンプル名など（任意）")
-    
 
-    # --- 予約の変更（編集） ---
-    st.subheader("予約の変更")
-    edit_row = display_df[display_df["id"] == del_id].iloc[0]
+    if st.button("予約を登録する", type="primary", use_container_width=True):
+        date_str = res_date.strftime("%Y-%m-%d")
+        start_str = start_time.strftime("%H:%M")
+        end_str = end_time.strftime("%H:%M")
 
-    with st.form("edit_reservation_form"):
-        eq_keys = list(EQUIPMENT.keys())
-        eq_idx = eq_keys.index(edit_row["equipment"]) if edit_row["equipment"] in eq_keys else 0
-        edit_eq = st.selectbox("装置", eq_keys, index=eq_idx)
-        edit_user = st.text_input("氏名", value=edit_row["user"])
-        edit_date = st.date_input(
-            "利用日",
-            datetime.datetime.strptime(edit_row["date"], "%Y-%m-%d").date(),
-        )
-        c1, c2 = st.columns(2)
-        with c1:
-            edit_start = st.time_input(
-                "開始",
-                datetime.datetime.strptime(edit_row["start_time"], "%H:%M").time(),
-                step=1800,
-            )
-        with c2:
-            edit_end = st.time_input(
-                "終了",
-                datetime.datetime.strptime(edit_row["end_time"], "%H:%M").time(),
-                step=1800,
-            )
-        edit_note = st.text_input("メモ・サンプル名など（任意）", value=edit_row["note"])
+        if not user_name.strip():
+            st.error("氏名を入力してください。")
+        elif start_str >= end_str:
+            st.error("終了時刻は開始時刻より後に設定してください。")
+        elif has_conflict(df, eq_name, date_str, start_str, end_str):
+            st.error(f"【重複】{eq_name} はその時間帯にすでに予約があります。")
+        else:
+            new_id = int(df["id"].max()) + 1 if not df.empty else 1
+            new_row = {
+                "id": new_id,
+                "equipment": eq_name,
+                "user": user_name.strip(),
+                "date": date_str,
+                "start_time": start_str,
+                "end_time": end_str,
+                "note": note.strip(),
+            }
+            add_reservation(new_row)
+            st.success(f"{eq_name} を {date_str} {start_str}–{end_str} で予約しました。")
+            st.rerun()
 
-        if st.form_submit_button("この内容で変更を保存する"):
-            date_str = edit_date.strftime("%Y-%m-%d")
-            start_str = edit_start.strftime("%H:%M")
-            end_str = edit_end.strftime("%H:%M")
-
-            # 自分自身の予約(del_id)を除いて重複チェック
-            other_df = df[df["id"] != del_id]
-
-            if not edit_user.strip():
-                st.error("氏名を入力してください。")
-            elif start_str >= end_str:
-                st.error("終了時刻は開始時刻より後に設定してください。")
-            elif has_conflict(other_df, edit_eq, date_str, start_str, end_str):
-                st.error(f"【重複】{edit_eq} はその時間帯にすでに他の予約があります。")
-            else:
-                updated_row = {
-                    "id": int(del_id),
-                    "equipment": edit_eq,
-                    "user": edit_user.strip(),
-                    "date": date_str,
-                    "start_time": start_str,
-                    "end_time": end_str,
-                    "note": edit_note.strip(),
-                }
-                update_reservation(int(del_id), updated_row)
-                st.success(f"ID:{del_id} の予約を変更しました。")
-                st.rerun()
-                
-# --- メイン画面
+# --- メイン
 selected_date = st.date_input("表示する日付", datetime.date.today())
 
 filter_eq = st.multiselect(
@@ -243,20 +215,20 @@ calendar_options = {
     },
     "height": 680,
     "nowIndicator": True,
-    "resources": resources,  # ← ここに追加！
+    "resources": resources,
 }
 
-calendar(events=events, options=calendar_options)  # ← resources=resources を削除！
+calendar(events=events, options=calendar_options)
 
 st.subheader("予約一覧・キャンセル")
-if df.empty:
+if view_df.empty:
     st.info("まだ予約はありません。左のサイドバーから登録してみてください。")
 else:
     display_df = view_df.sort_values(by=["date", "start_time"])
     st.dataframe(display_df, use_container_width=True, hide_index=True)
 
     del_id = st.selectbox(
-        "削除する予約IDを選択",
+        "削除・変更する予約IDを選択",
         options=display_df["id"].tolist(),
         format_func=lambda i: (
             f"ID:{i} | "
@@ -267,6 +239,7 @@ else:
             f"({display_df.loc[display_df['id'] == i, 'user'].values[0]})"
         ),
     )
+
     target_row = display_df[display_df["id"] == del_id].iloc[0]
     confirm_del = st.checkbox(
         f"ID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意する"
@@ -275,3 +248,57 @@ else:
         delete_reservation(int(del_id))
         st.success(f"ID:{del_id} の予約を削除しました。")
         st.rerun()
+
+    st.subheader("予約の変更")
+    edit_row = target_row
+
+    with st.form("edit_reservation_form"):
+        eq_keys = list(EQUIPMENT.keys())
+        eq_idx = eq_keys.index(edit_row["equipment"]) if edit_row["equipment"] in eq_keys else 0
+        edit_eq = st.selectbox("装置", eq_keys, index=eq_idx)
+        edit_user = st.text_input("氏名", value=edit_row["user"])
+        edit_date = st.date_input(
+            "利用日",
+            datetime.datetime.strptime(edit_row["date"], "%Y-%m-%d").date(),
+        )
+        c1, c2 = st.columns(2)
+        with c1:
+            edit_start = st.time_input(
+                "開始",
+                datetime.datetime.strptime(edit_row["start_time"], "%H:%M").time(),
+                step=1800,
+            )
+        with c2:
+            edit_end = st.time_input(
+                "終了",
+                datetime.datetime.strptime(edit_row["end_time"], "%H:%M").time(),
+                step=1800,
+            )
+        edit_note = st.text_input("メモ・サンプル名など（任意）", value=edit_row["note"])
+
+        if st.form_submit_button("この内容で変更を保存する"):
+            date_str = edit_date.strftime("%Y-%m-%d")
+            start_str = edit_start.strftime("%H:%M")
+            end_str = edit_end.strftime("%H:%M")
+
+            other_df = df[df["id"] != del_id]
+
+            if not edit_user.strip():
+                st.error("氏名を入力してください。")
+            elif start_str >= end_str:
+                st.error("終了時刻は開始時刻より後に設定してください。")
+            elif has_conflict(other_df, edit_eq, date_str, start_str, end_str):
+                st.error(f"【重複】{edit_eq} はその時間帯にすでに他の予約があります。")
+            else:
+                updated_row = {
+                    "id": int(del_id),
+                    "equipment": edit_eq,
+                    "user": edit_user.strip(),
+                    "date": date_str,
+                    "start_time": start_str,
+                    "end_time": end_str,
+                    "note": edit_note.strip(),
+                }
+                update_reservation(int(del_id), updated_row)
+                st.success(f"ID:{del_id} の予約を変更しました。")
+                st.rerun()
