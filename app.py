@@ -8,8 +8,7 @@ from streamlit_calendar import calendar
 
 st.set_page_config(page_title="研究室 装置予約システム", layout="wide")
 
-# ★ここにステップ1でメモしたスプレッドシートIDを貼り付けてください
-SPREADSHEET_ID = "1TsW50NucFkgfOOKAh4jOPnIuF0kFbSgxZgPrT7rBw3o"
+SPREADSHEET_ID = "1EUxOVUCyyyxUrPuZLzMkw7tWLFzzoaRaaLUivT5-6nw"
 SHEET_NAME = "reservations"
 
 SCOPES = [
@@ -17,7 +16,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/drive",
 ]
 
-# 装置リスト（画像の16台）
+# 装置リスト
 EQUIPMENT = {
     "Fluorolog (Ex, Em, Lifetime)": {"category": "発光・寿命", "color": "#1f77b4"},
     "FP-6300 (QY, Phos)": {"category": "発光・寿命", "color": "#2ca02c"},
@@ -39,7 +38,7 @@ EQUIPMENT = {
 
 COLUMNS = ["id", "equipment", "user", "date", "start_time", "end_time", "note"]
 
-# 予約者ごとの自動色分けパレット
+# パレット
 USER_COLORS = [
     "#00e600", "#ff9900", "#000080", "#ffffff",
     "#e6194b", "#3cb44b", "#4363d8", "#f58231",
@@ -48,7 +47,6 @@ USER_COLORS = [
 
 
 def get_user_color(name: str):
-    """氏名から固定の色（背景色・文字色）を割り当てる"""
     idx = sum(ord(c) for c in name) % len(USER_COLORS)
     bg = USER_COLORS[idx]
     dark_bgs = {"#000080", "#4363d8", "#911eb4", "#e6194b"}
@@ -58,7 +56,6 @@ def get_user_color(name: str):
 
 @st.cache_resource
 def get_worksheet():
-    """Googleスプレッドシートへの接続を確立する（ローカルとクラウド両対応）"""
     if os.path.exists("credentials.json"):
         creds = Credentials.from_service_account_file(
             "credentials.json", scopes=SCOPES
@@ -118,10 +115,8 @@ def has_conflict(
 
 st.title("研究室 装置予約システム")
 
-# 最新データの読み込み
 df = load_data()
 
-# --- サイドバー：新規予約フォーム ---
 with st.sidebar:
     st.header("新規予約")
     eq_name = st.selectbox("装置", list(EQUIPMENT.keys()))
@@ -162,7 +157,7 @@ with st.sidebar:
             st.success(f"{eq_name} を {date_str} {start_str}–{end_str} で予約しました。")
             st.rerun()
 
-# --- メイン画面：表示設定・絞り込み ---
+# --- メイン画面
 selected_date = st.date_input("表示する日付", datetime.date.today())
 
 filter_eq = st.multiselect(
@@ -172,10 +167,10 @@ filter_eq = st.multiselect(
 target_eqs = filter_eq if filter_eq else list(EQUIPMENT.keys())
 view_df = df[df["equipment"].isin(target_eqs)] if not df.empty else df
 
-# 縦軸（リソース＝装置16台）
+# 縦軸
 resources = [{"id": eq, "title": eq} for eq in target_eqs]
 
-# 横軸のイベントデータ
+# 横軸
 events = []
 if not view_df.empty:
     for _, row in view_df.iterrows():
@@ -216,7 +211,6 @@ calendar_options = {
 
 calendar(events=events, options=calendar_options)  # ← resources=resources を削除！
 
-# --- 予約一覧と削除 ---
 st.subheader("予約一覧・キャンセル")
 if df.empty:
     st.info("まだ予約はありません。左のサイドバーから登録してみてください。")
