@@ -3,3 +3,4 @@ streamlit-calendar
 pandas
 gspread
 google-auth
+streamlit-local-storage
