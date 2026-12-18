@@ -125,8 +125,6 @@ def load_data() -> pd.DataFrame:
         "end_time",
         "note",
         "color",
-        "email",
-        "notified",
     ]
     for col in str_cols:
         df[col] = df[col].astype(str).str.strip()
