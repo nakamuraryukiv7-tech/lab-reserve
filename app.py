@@ -7,7 +7,7 @@ from google.oauth2.service_account import Credentials
 from streamlit_calendar import calendar
 from streamlit_local_storage import LocalStorage
 
-st.set_page_config(page_title="研究室 装置予約システム", layout="wide")
+st.set_page_config(page_title="研究室 装置予約システム(Matsuba Gani)", layout="wide")
 
 # ★ここを現在のスプレッドシートIDに書き換えてください
 SPREADSHEET_ID = "1EUxOVUCyyyxUrPuZLzMkw7tWLFzzoaRaaLUivT5-6nw"
@@ -18,7 +18,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/drive",
 ]
 
-# 装置リスト
+# 装置リスト（この順番が選択欄・カレンダー縦軸のすべてで統一されます）
 EQUIPMENT = {
     "Fluorolog (Ex, Em, Lifetime)": {"category": "発光・寿命", "color": "#1f77b4"},
     "FP-6300 (QY, Phos)": {"category": "発光・寿命", "color": "#2ca02c"},
@@ -48,6 +48,8 @@ COLUMNS = [
     "end_time",
     "note",
     "color",
+    "email",
+    "notified",
 ]
 
 USER_COLORS = [
@@ -118,7 +120,19 @@ def load_data() -> pd.DataFrame:
         if col not in df.columns:
             df[col] = ""
 
-    for col in ["equipment", "user", "date", "start_time", "end_date", "end_time", "note", "color"]:
+    str_cols = [
+        "equipment",
+        "user",
+        "date",
+        "start_time",
+        "end_date",
+        "end_time",
+        "note",
+        "color",
+        "email",
+        "notified",
+    ]
+    for col in str_cols:
         df[col] = df[col].astype(str).str.strip()
 
     # end_date が空欄の既存行は date と同じにする
@@ -141,7 +155,7 @@ def update_reservation(edit_id: int, updated_row: dict) -> None:
     cell = ws.find(str(edit_id), in_column=1)
     if cell:
         row_values = [updated_row[col] for col in COLUMNS]
-        ws.update(f"A{cell.row}:I{cell.row}", [row_values])
+        ws.update(f"A{cell.row}:K{cell.row}", [row_values])
 
 
 def delete_reservation(del_id: int) -> None:
@@ -172,20 +186,17 @@ def has_conflict(
 
 
 st.title("研究室 装置予約システム")
-if st.button("🔄 最新の予約を読み込む"):
-    st.rerun()
 
 # 最新データの読み込み
 df = load_data()
-
-df = load_data()
 eq_keys = list(EQUIPMENT.keys())
 
-# ブラウザのlocalStorageを初期化
+# ブラウザのlocalStorageを初期化（端末ごとの設定保存用）
 localS = LocalStorage()
 saved_user = localS.getItem("lab_reserve_user") or ""
 saved_note = localS.getItem("lab_reserve_note") or ""
 saved_color = localS.getItem("lab_reserve_color") or ""
+saved_email = localS.getItem("lab_reserve_email") or ""
 
 # --- サイドバー：新規予約フォーム ---
 with st.sidebar:
@@ -208,6 +219,11 @@ with st.sidebar:
     default_color = saved_color if saved_color.startswith("#") else get_default_user_color(user_name)
     res_color = st.color_picker("予約バーの色", value=default_color)
     note = st.text_input("メモ・サンプル名など（任意）", value=saved_note)
+    user_email = st.text_input(
+        "通知用メール（任意）",
+        value=saved_email,
+        placeholder="例：xxx@elms.hokudai.ac.jp",
+    )
 
     # 端末への保存・消去ボタン
     c_save, c_clear = st.columns(2)
@@ -216,10 +232,11 @@ with st.sidebar:
             localS.setItem("lab_reserve_user", user_name.strip(), key="save_user")
             localS.setItem("lab_reserve_note", note.strip(), key="save_note")
             localS.setItem("lab_reserve_color", res_color, key="save_color")
-            st.toast("氏名・メモ・色をこの端末に保存しました！")
+            localS.setItem("lab_reserve_email", user_email.strip(), key="save_email")
+            st.toast("氏名・メモ・色・メールをこの端末に保存しました！")
     with c_clear:
         if st.button("記憶を消去", use_container_width=True):
-            localS.deleteAll(key="del_all")
+            localS.deleteAll()
             st.toast("この端末の保存設定を消去しました。")
             st.rerun()
 
@@ -255,14 +272,16 @@ with st.sidebar:
                             "end_time": end_time.strftime("%H:%M"),
                             "note": note.strip(),
                             "color": res_color,
+                            "email": user_email.strip(),
+                            "notified": "",
                         }
                     )
                 add_reservations(new_rows)
                 st.success(f"{len(eq_names)}台の予約を登録しました。")
                 st.rerun()
 
-# --- メイン画面 ---
-c_date, c_filter = st.columns([1, 3])
+# --- メイン画面：表示設定・絞り込み・更新ボタン ---
+c_date, c_filter, c_reload = st.columns([1, 2.5, 0.8])
 with c_date:
     selected_date = st.date_input("カレンダーの表示基準日", datetime.date.today())
 with c_filter:
@@ -270,6 +289,11 @@ with c_filter:
         "表示する装置を絞り込む（未選択で全表示）",
         options=eq_keys,
     )
+with c_reload:
+    st.write("")
+    st.write("")
+    if st.button("🔄 最新に更新", use_container_width=True):
+        st.rerun()
 
 target_eqs = [eq for eq in eq_keys if not filter_eq or eq in filter_eq]
 view_df = df[df["equipment"].isin(target_eqs)] if not df.empty else df
@@ -280,7 +304,7 @@ resources = [
     for idx, eq in enumerate(target_eqs)
 ]
 
-# 横軸
+# 横軸のイベントデータ
 events = []
 if not view_df.empty:
     for _, row in view_df.iterrows():
@@ -348,7 +372,7 @@ if cal_state and cal_state.get("eventClick"):
         f"メモ: {props.get('note') or 'なし'}"
     )
 
-# --- 予約一覧と削除・変更（期間フィルタで1年分の肥大化を防止） ---
+# --- 予約一覧と削除・変更 ---
 st.subheader("予約一覧・変更・キャンセル")
 if view_df.empty:
     st.info("まだ予約はありません。左のサイドバーから登録してみてください。")
@@ -373,7 +397,12 @@ else:
     if display_df.empty:
         st.info("この表示範囲に該当する予約はありません。")
     else:
-        st.dataframe(display_df, use_container_width=True, hide_index=True)
+        # 一覧表では通知用のメールアドレス・送信フラグを隠して表示
+        st.dataframe(
+            display_df.drop(columns=["email", "notified"], errors="ignore"),
+            use_container_width=True,
+            hide_index=True,
+        )
 
         id_options = display_df["id"].tolist()
         default_idx = id_options.index(clicked_id) if clicked_id in id_options else 0
@@ -396,15 +425,17 @@ else:
         target_row = display_df[display_df["id"] == del_id].iloc[0]
 
         # 他人の予約を選んでいるときの警告
-        is_other_user = bool(saved_user.strip() and target_row["user"].strip() != saved_user.strip())
+        is_other_user = bool(
+            saved_user.strip() and target_row["user"].strip() != saved_user.strip()
+        )
         if is_other_user:
             st.warning(
                 f"⚠️ **他の人（{target_row['user']}さん）の予約**を選択しています！"
                 f"（この端末の登録名：{saved_user}）"
             )
-            
+
         confirm_del = st.checkbox(
-            f"私はID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_date']} {target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意します"
+            f"ID:{del_id}（{target_row['date']} {target_row['start_time']}–{target_row['end_date']} {target_row['end_time']} / {target_row['equipment']} / {target_row['user']}）を削除することに同意する"
         )
         if st.button("選択した予約を削除する", disabled=not confirm_del):
             delete_reservation(int(del_id))
@@ -449,30 +480,50 @@ else:
                 value=target_row["color"] if target_row["color"].startswith("#") else "#3788d8",
             )
             edit_note = st.text_input("メモ・サンプル名など（任意）", value=target_row["note"])
+            edit_email = st.text_input("通知用メール（任意）", value=target_row["email"])
+
+            confirm_edit = st.checkbox(
+                f"ID:{del_id}（{target_row['user']}さんの予約）を変更することに同意する"
+            )
 
             if st.form_submit_button("この内容で変更を保存する"):
-                s_dt = datetime.datetime.combine(edit_sdate, edit_stime)
-                e_dt = datetime.datetime.combine(edit_edate, edit_etime)
-                other_df = df[df["id"] != del_id]
-
-                if not edit_user.strip():
-                    st.error("氏名を入力してください。")
-                elif s_dt >= e_dt:
-                    st.error("終了日時は開始日時より後に設定してください。")
-                elif has_conflict(other_df, edit_eq, s_dt, e_dt):
-                    st.error(f"【重複】{edit_eq} はその時間帯にすでに他の予約があります。")
+                if not confirm_edit:
+                    st.warning("変更するには確認のチェックボックスにチェックを入れてください。")
                 else:
-                    updated_row = {
-                        "id": int(del_id),
-                        "equipment": edit_eq,
-                        "user": edit_user.strip(),
-                        "date": edit_sdate.strftime("%Y-%m-%d"),
-                        "start_time": edit_stime.strftime("%H:%M"),
-                        "end_date": edit_edate.strftime("%Y-%m-%d"),
-                        "end_time": edit_etime.strftime("%H:%M"),
-                        "note": edit_note.strip(),
-                        "color": edit_color,
-                    }
-                    update_reservation(int(del_id), updated_row)
-                    st.success(f"ID:{del_id} の予約を変更しました。")
-                    st.rerun()
+                    s_dt = datetime.datetime.combine(edit_sdate, edit_stime)
+                    e_dt = datetime.datetime.combine(edit_edate, edit_etime)
+                    other_df = df[df["id"] != del_id]
+
+                    if not edit_user.strip():
+                        st.error("氏名を入力してください。")
+                    elif s_dt >= e_dt:
+                        st.error("終了日時は開始日時より後に設定してください。")
+                    elif has_conflict(other_df, edit_eq, s_dt, e_dt):
+                        st.error(f"【重複】{edit_eq} はその時間帯にすでに他の予約があります。")
+                    else:
+                        # 開始日時やメールアドレスを変更した場合は未通知に戻す
+                        reset_notified = (
+                            ""
+                            if (
+                                edit_sdate.strftime("%Y-%m-%d") != target_row["date"]
+                                or edit_stime.strftime("%H:%M") != target_row["start_time"]
+                                or edit_email.strip() != target_row["email"]
+                            )
+                            else target_row["notified"]
+                        )
+                        updated_row = {
+                            "id": int(del_id),
+                            "equipment": edit_eq,
+                            "user": edit_user.strip(),
+                            "date": edit_sdate.strftime("%Y-%m-%d"),
+                            "start_time": edit_stime.strftime("%H:%M"),
+                            "end_date": edit_edate.strftime("%Y-%m-%d"),
+                            "end_time": edit_etime.strftime("%H:%M"),
+                            "note": edit_note.strip(),
+                            "color": edit_color,
+                            "email": edit_email.strip(),
+                            "notified": reset_notified,
+                        }
+                        update_reservation(int(del_id), updated_row)
+                        st.success(f"ID:{del_id} の予約を変更しました。")
+                        st.rerun()
