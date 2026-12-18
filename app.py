@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 from google.oauth2.service_account import Credentials
 from streamlit_calendar import calendar
+from streamlit_local_storage import LocalStorage
 
 st.set_page_config(page_title="研究室 装置予約システム", layout="wide")
 #スプレッドシートはこちら↓
@@ -171,10 +172,17 @@ st.title("研究室 装置予約システム")
 df = load_data()
 eq_keys = list(EQUIPMENT.keys())
 
+# localStorageを初期化
+localS = LocalStorage()
+
+saved_user = localS.getItem("lab_reserve_user") or ""
+saved_note = localS.getItem("lab_reserve_note") or ""
+saved_color = localS.getItem("lab_reserve_color") or ""
+
 with st.sidebar:
     st.header("新規予約")
     eq_names = st.multiselect("装置（複数選択可）", eq_keys)
-    user_name = st.text_input("氏名", placeholder="例：先端　三郎")
+    user_name = st.text_input("氏名", value=saved_user, placeholder="例：中村")
 
     c_sd, c_st = st.columns(2)
     with c_sd:
@@ -188,44 +196,23 @@ with st.sidebar:
     with c_et:
         end_time = st.time_input("終了時刻", datetime.time(12, 0), step=900)
 
-    default_color = get_default_user_color(user_name)
+    default_color = saved_color if saved_color.startswith("#") else get_default_user_color(user_name)
     res_color = st.color_picker("予約バーの色", value=default_color)
-    note = st.text_input("メモ・サンプル名など（任意）")
+    note = st.text_input("メモ・サンプル名など（任意）", value=saved_note)
 
-    if st.button("予約を登録する", type="primary", use_container_width=True):
-        start_dt = datetime.datetime.combine(start_date, start_time)
-        end_dt = datetime.datetime.combine(end_date, end_time)
-
-        if not eq_names:
-            st.error("装置を1つ以上選択してください。")
-        elif not user_name.strip():
-            st.error("氏名を入力してください。")
-        elif start_dt >= end_dt:
-            st.error("終了日時は開始日時より後に設定してください。")
-        else:
-            conflicts = [eq for eq in eq_names if has_conflict(df, eq, start_dt, end_dt)]
-            if conflicts:
-                st.error(f"【重複】以下の装置はその時間帯にすでに予約があります：{', '.join(conflicts)}")
-            else:
-                base_id = int(df["id"].max()) + 1 if not df.empty else 1
-                new_rows = []
-                for idx, eq in enumerate(eq_names):
-                    new_rows.append(
-                        {
-                            "id": base_id + idx,
-                            "equipment": eq,
-                            "user": user_name.strip(),
-                            "date": start_date.strftime("%Y-%m-%d"),
-                            "start_time": start_time.strftime("%H:%M"),
-                            "end_date": end_date.strftime("%Y-%m-%d"),
-                            "end_time": end_time.strftime("%H:%M"),
-                            "note": note.strip(),
-                            "color": res_color,
-                        }
-                    )
-                add_reservations(new_rows)
-                st.success(f"{len(eq_names)}台の予約を登録しました。")
-                st.rerun()
+    # 端末への保存ボタン
+    c_save, c_clear = st.columns(2)
+    with c_save:
+        if st.button("この端末に記憶", use_container_width=True):
+            localS.setItem("lab_reserve_user", user_name.strip())
+            localS.setItem("lab_reserve_note", note.strip())
+            localS.setItem("lab_reserve_color", res_color)
+            st.toast("氏名・メモ・色をこの端末に保存しました！")
+    with c_clear:
+        if st.button("記憶を消去", use_container_width=True):
+            localS.deleteAll()
+            st.toast("この端末の保存設定を消去しました。")
+            st.rerun()
 
 c_date, c_filter = st.columns([1, 3])
 with c_date:
@@ -239,7 +226,7 @@ with c_filter:
 target_eqs = [eq for eq in eq_keys if not filter_eq or eq in filter_eq]
 view_df = df[df["equipment"].isin(target_eqs)] if not df.empty else df
 
-# 縦軸（orderプロパティで並び順を固定）
+# 縦軸
 resources = [
     {"id": eq, "title": eq, "order": idx}
     for idx, eq in enumerate(target_eqs)
