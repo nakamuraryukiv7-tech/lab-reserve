@@ -179,9 +179,9 @@ eq_keys = list(EQUIPMENT.keys())
 
 # ブラウザのlocalStorageを初期化
 localS = LocalStorage()
-saved_user = localS.getItem("lab_reserve_user", key="get_user") or ""
-saved_note = localS.getItem("lab_reserve_note", key="get_note") or ""
-saved_color = localS.getItem("lab_reserve_color", key="get_color") or ""
+saved_user = localS.getItem("lab_reserve_user") or ""
+saved_note = localS.getItem("lab_reserve_note") or ""
+saved_color = localS.getItem("lab_reserve_color") or ""
 
 # --- サイドバー：新規予約フォーム ---
 with st.sidebar:
