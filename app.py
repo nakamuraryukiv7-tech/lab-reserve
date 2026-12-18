@@ -8,7 +8,8 @@ from streamlit_calendar import calendar
 from streamlit_local_storage import LocalStorage
 
 st.set_page_config(page_title="研究室 装置予約システム", layout="wide")
-#スプレッドシートはこちら↓
+
+# ★ここを現在のスプレッドシートIDに書き換えてください
 SPREADSHEET_ID = "1EUxOVUCyyyxUrPuZLzMkw7tWLFzzoaRaaLUivT5-6nw"
 SHEET_NAME = "reservations"
 
@@ -112,6 +113,7 @@ def load_data() -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
     df = pd.DataFrame(records)
 
+    # 既存データ互換：不足している列があれば補完
     for col in COLUMNS:
         if col not in df.columns:
             df[col] = ""
@@ -119,7 +121,9 @@ def load_data() -> pd.DataFrame:
     for col in ["equipment", "user", "date", "start_time", "end_date", "end_time", "note", "color"]:
         df[col] = df[col].astype(str).str.strip()
 
+    # end_date が空欄の既存行は date と同じにする
     df.loc[df["end_date"] == "", "end_date"] = df["date"]
+    # color が空欄の既存行は氏名から自動割り当て
     df.loc[df["color"] == "", "color"] = df["user"].apply(get_default_user_color)
 
     df["id"] = pd.to_numeric(df["id"], errors="coerce").fillna(0).astype(int)
@@ -169,16 +173,17 @@ def has_conflict(
 
 st.title("研究室 装置予約システム")
 
+
 df = load_data()
 eq_keys = list(EQUIPMENT.keys())
 
-# localStorageを初期化
+# ブラウザのlocalStorageを初期化
 localS = LocalStorage()
+saved_user = localS.getItem("lab_reserve_user", key="get_user") or ""
+saved_note = localS.getItem("lab_reserve_note", key="get_note") or ""
+saved_color = localS.getItem("lab_reserve_color", key="get_color") or ""
 
-saved_user = localS.getItem("lab_reserve_user") or ""
-saved_note = localS.getItem("lab_reserve_note") or ""
-saved_color = localS.getItem("lab_reserve_color") or ""
-
+# --- サイドバー：新規予約フォーム ---
 with st.sidebar:
     st.header("新規予約")
     eq_names = st.multiselect("装置（複数選択可）", eq_keys)
@@ -200,7 +205,7 @@ with st.sidebar:
     res_color = st.color_picker("予約バーの色", value=default_color)
     note = st.text_input("メモ・サンプル名など（任意）", value=saved_note)
 
-    # 端末への保存ボタン
+    # 端末への保存・消去ボタン
     c_save, c_clear = st.columns(2)
     with c_save:
         if st.button("この端末に記憶", use_container_width=True):
@@ -210,10 +215,49 @@ with st.sidebar:
             st.toast("氏名・メモ・色をこの端末に保存しました！")
     with c_clear:
         if st.button("記憶を消去", use_container_width=True):
-            localS.deleteAll()
+            localS.deleteAll(key="del_all")
             st.toast("この端末の保存設定を消去しました。")
             st.rerun()
 
+    st.divider()
+
+    # 予約登録ボタン
+    if st.button("予約を登録する", type="primary", use_container_width=True):
+        start_dt = datetime.datetime.combine(start_date, start_time)
+        end_dt = datetime.datetime.combine(end_date, end_time)
+
+        if not eq_names:
+            st.error("装置を1つ以上選択してください。")
+        elif not user_name.strip():
+            st.error("氏名を入力してください。")
+        elif start_dt >= end_dt:
+            st.error("終了日時は開始日時より後に設定してください。")
+        else:
+            conflicts = [eq for eq in eq_names if has_conflict(df, eq, start_dt, end_dt)]
+            if conflicts:
+                st.error(f"【重複】以下の装置はその時間帯にすでに予約があります：{', '.join(conflicts)}")
+            else:
+                base_id = int(df["id"].max()) + 1 if not df.empty else 1
+                new_rows = []
+                for idx, eq in enumerate(eq_names):
+                    new_rows.append(
+                        {
+                            "id": base_id + idx,
+                            "equipment": eq,
+                            "user": user_name.strip(),
+                            "date": start_date.strftime("%Y-%m-%d"),
+                            "start_time": start_time.strftime("%H:%M"),
+                            "end_date": end_date.strftime("%Y-%m-%d"),
+                            "end_time": end_time.strftime("%H:%M"),
+                            "note": note.strip(),
+                            "color": res_color,
+                        }
+                    )
+                add_reservations(new_rows)
+                st.success(f"{len(eq_names)}台の予約を登録しました。")
+                st.rerun()
+
+# --- メイン画面 ---
 c_date, c_filter = st.columns([1, 3])
 with c_date:
     selected_date = st.date_input("カレンダーの表示基準日", datetime.date.today())
@@ -232,6 +276,7 @@ resources = [
     for idx, eq in enumerate(target_eqs)
 ]
 
+# 横軸
 events = []
 if not view_df.empty:
     for _, row in view_df.iterrows():
@@ -285,6 +330,7 @@ calendar_options = {
 
 cal_state = calendar(events=events, options=calendar_options)
 
+# --- カレンダー上の予約をクリックした時の詳細表示 ---
 clicked_id = None
 if cal_state and cal_state.get("eventClick"):
     evt = cal_state["eventClick"]["event"]
@@ -298,6 +344,7 @@ if cal_state and cal_state.get("eventClick"):
         f"メモ: {props.get('note') or 'なし'}"
     )
 
+# --- 予約一覧と削除・変更（期間フィルタで1年分の肥大化を防止） ---
 st.subheader("予約一覧・変更・キャンセル")
 if view_df.empty:
     st.info("まだ予約はありません。左のサイドバーから登録してみてください。")
@@ -351,6 +398,7 @@ else:
             st.success(f"ID:{del_id} の予約を削除しました。")
             st.rerun()
 
+        # --- 予約の変更（編集） ---
         st.subheader("予約の変更")
         with st.form("edit_reservation_form"):
             eq_idx = eq_keys.index(target_row["equipment"]) if target_row["equipment"] in eq_keys else 0
