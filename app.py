@@ -179,7 +179,7 @@ def has_conflict(
     return False
 
 
-st.title("装置予約システム　Matsuba_Gani")
+st.title("装置予約システム　Matsuba Gani")
 
 # 最新データの読み込み
 df = load_data()
