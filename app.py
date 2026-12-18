@@ -84,7 +84,6 @@ def to_datetime(date_str: str, time_str: str) -> datetime.datetime:
 
 @st.cache_resource
 def get_worksheet():
-    """Googleスプレッドシートへの接続を確立する（ローカルとクラウド両対応）"""
     if os.path.exists("credentials.json"):
         creds = Credentials.from_service_account_file(
             "credentials.json", scopes=SCOPES
@@ -113,7 +112,6 @@ def load_data() -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
     df = pd.DataFrame(records)
 
-    # 既存データ互換：不足している列があれば補完
     for col in COLUMNS:
         if col not in df.columns:
             df[col] = ""
@@ -133,9 +131,7 @@ def load_data() -> pd.DataFrame:
     for col in str_cols:
         df[col] = df[col].astype(str).str.strip()
 
-    # end_date が空欄の既存行は date と同じにする
     df.loc[df["end_date"] == "", "end_date"] = df["date"]
-    # color が空欄の既存行は氏名から自動割り当て
     df.loc[df["color"] == "", "color"] = df["user"].apply(get_default_user_color)
 
     df["id"] = pd.to_numeric(df["id"], errors="coerce").fillna(0).astype(int)
@@ -183,13 +179,13 @@ def has_conflict(
     return False
 
 
-st.title("研究室 装置予約システム")
+st.title("装置予約システム　Matsuba_Gani")
 
 # 最新データの読み込み
 df = load_data()
 eq_keys = list(EQUIPMENT.keys())
 
-# ブラウザのlocalStorageを初期化（端末ごとの設定保存用）
+# ocalStorageを初期化
 localS = LocalStorage()
 saved_user = localS.getItem("lab_reserve_user") or ""
 saved_note = localS.getItem("lab_reserve_note") or ""
