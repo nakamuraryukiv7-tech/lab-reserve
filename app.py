@@ -120,7 +120,7 @@ df = load_data()
 with st.sidebar:
     st.header("新規予約")
     eq_name = st.selectbox("装置", list(EQUIPMENT.keys()))
-    user_name = st.text_input("氏名", placeholder="例：中村")
+    user_name = st.text_input("氏名", placeholder="例：先端　三郎")
     res_date = st.date_input("利用日", datetime.date.today())
 
     col1, col2 = st.columns(2)
